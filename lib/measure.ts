@@ -1,0 +1,65 @@
+import { withRenderer } from './layout'
+import { contentFile, type Progress, type Project } from './types'
+import { serialize, type Catalog } from './content'
+
+// Measure the finished markup with the actual local fonts and images. All
+// requests, even during measurement, are intercepted in the offline context.
+export async function measureSections(project: Project, progress: Progress) {
+  const catalog: Catalog = JSON.parse(project.files[contentFile])
+  const resources = new Map(project.assets.map((a) => [a.path, a.url]))
+  await withRenderer(async (tab) => {
+    await tab.emulateMedia({ reducedMotion: 'reduce' })
+    let html = ''
+    await tab.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== 'https://preview.test') return route.abort()
+      if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html })
+      const src = resources.get(url.pathname)
+      if (src)
+        return route.fulfill({
+          contentType: src.slice(5, src.indexOf(';')),
+          body: Buffer.from(src.slice(src.indexOf(',') + 1), 'base64'),
+        })
+      const svg = project.files['public' + url.pathname]
+      if (svg && url.pathname.endsWith('.svg'))
+        return route.fulfill({ contentType: 'image/svg+xml', body: svg })
+      return route.abort()
+    })
+    for (const [i, page] of project.pages.entries()) {
+      progress('Measuring sections · ' + (i + 1) + '/' + project.pages.length)
+      const css = page.inlineCSS + '\n' + project.files['public/styles/tailwind.css']
+      html =
+        '<!doctype html><meta charset="utf-8"><style>' +
+        css.replace(/<\/style/gi, '<\\/style') +
+        '</style><body class="' +
+        page.bodyClass.replaceAll('&', '&amp;').replaceAll('"', '&quot;') +
+        '">' +
+        page.body +
+        '</body>'
+      for (const [view, width, height] of [
+        ['desktop', 1440, 900],
+        ['mobile', 390, 844],
+      ] as const) {
+        await tab.setViewportSize({ width, height })
+        if (view === 'desktop') await tab.goto('https://preview.test/')
+        const sizes = await tab.evaluate(async () => {
+          document.body.getBoundingClientRect()
+          await document.fonts.ready
+          return Array.from(document.querySelectorAll<HTMLElement>('[data-section]'), (el) => ({
+            name: el.dataset.section!,
+            width: el.offsetWidth,
+            height: el.offsetHeight,
+          }))
+        })
+        const sections = catalog.pages[page.key].sections
+        for (const rect of sizes) {
+          const target = sections[rect.name] ?? catalog.shared[rect.name]
+          // Responsive variants share a name. A hidden copy has a zero box.
+          if (target?.size && (rect.width || rect.height || !target.size[view]))
+            target.size[view] = rect.width + ' × ' + rect.height
+        }
+      }
+    }
+  })
+  project.files[contentFile] = serialize(catalog)
+}
