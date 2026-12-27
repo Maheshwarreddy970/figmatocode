@@ -1,3 +1,7 @@
+import ts from 'typescript'
+import { load } from 'cheerio'
+import { tailwindCSS } from './utilities'
+import { interactiveMotionSource, interactiveMotionCSS } from './interactive-motion'
 import type { Options, Project } from './types'
 import { folderName, templateRoot, assetRoot } from './template-paths'
 import { templateMotionSource, templateMotionCSS } from './template-motion'
@@ -6,6 +10,7 @@ const interaction = `
 function connect(root: HTMLElement | null) {
  if (!root) return;
  const stop = connectMotion(root);
+ const stopInteractive = connectInteractiveMotion(root);
  const click = (event: MouseEvent) => {
   if (!(event.target instanceof Element)) return;
   const toggle=event.target.closest('[data-fp-toggle]');
@@ -16,18 +21,18 @@ function connect(root: HTMLElement | null) {
   }
   const arrow=event.target.closest<HTMLElement>('[data-fp-step]');
   const track=arrow?.closest('[data-export-slider]')?.querySelector('[data-export-track]');
-  if(track){const slides=[...track.children];const i=slides.findIndex(n=>n.getAttribute('aria-hidden')==='false');const next=(i+Number(arrow.dataset.fpStep)+slides.length)%slides.length;slides.forEach((n,j)=>n.setAttribute('aria-hidden',String(j!==next)))}
+  if(track && arrow){const slides=[...track.children];const i=slides.findIndex(n=>n.getAttribute('aria-hidden')==='false');const next=(i+Number(arrow.dataset.fpStep)+slides.length)%slides.length;slides.forEach((n,j)=>n.setAttribute('aria-hidden',String(j!==next)))}
  };
  const key=(event: KeyboardEvent)=>{
   if (!(event.target instanceof Element)) return;
   if(event.key==='Escape')root.querySelectorAll<HTMLElement>('[data-fp-open] [data-fp-toggle]').forEach(n=>n.click());
-  if(['Enter',' '].includes(event.key)&&event.target.matches('[data-fp-toggle]:not(button)')){event.preventDefault();event.target.click()}
+  if(event.target instanceof HTMLElement && ['Enter',' '].includes(event.key)&&event.target.matches('[data-fp-toggle]:not(button)')){event.preventDefault();event.target.click()}
  };
  root.addEventListener('click',click);root.addEventListener('keydown',key);
- return ()=>{stop?.();root.removeEventListener('click',click);root.removeEventListener('keydown',key)};
+ return ()=>{stop?.();stopInteractive?.();root.removeEventListener('click',click);root.removeEventListener('keydown',key)};
 }
 `
-export function pairedExport(project: Project, options: Options): Project {
+export async function pairedExport(project: Project, options: Options): Promise<Project> {
   const name = folderName(options.templateName || 'classic'),
     industry = folderName(options.industry || 'petcare')
   const root = templateRoot({ name, industry }),
@@ -42,6 +47,23 @@ export function pairedExport(project: Project, options: Options): Project {
     /(?=^export (?:function|const) )/m,
   )
   const used = new Set<string>()
+  const pageStyles = new Map<string, string>()
+  const serviceBodies = project.pages
+    .filter((p) => /^\/services?\/.+/.test(p.path))
+    .map((p) => p.body)
+    .join('')
+  async function stylesFor(page: Project['pages'][number]) {
+    const key = /^\/services?\/.+/.test(page.path) ? 'services' : page.path
+    if (!pageStyles.has(key)) {
+      const tokens = new Set(page.bodyClass.split(/\s+/))
+      const $ = load(key === 'services' ? serviceBodies : page.body)
+      $('[class]').each((_, node) => {
+        for (const token of node.attribs.class.split(/\s+/)) if (token) tokens.add(token)
+      })
+      pageStyles.set(key, local(await tailwindCSS(tokens, project.files['tailwind.input.css'])))
+    }
+    return pageStyles.get(key)!
+  }
   for (const page of project.pages) {
     let route =
       page.path === '/'
@@ -81,13 +103,18 @@ export function pairedExport(project: Project, options: Options): Project {
           '>\n      <style>{pageStyles}</style>',
       )
       .replace(/    <\/>(\s*\n\s*\))/, '    </div>$1')
-    const styles = css + '\n' + templateMotionCSS.replaceAll('#content', '[data-export-page]')
+    const styles =
+      (await stylesFor(page)) +
+      '\n' +
+      interactiveMotionCSS +
+      templateMotionCSS.replaceAll('#content', '[data-export-page]')
     code = code.replace('<div ref={connect}', '<div data-export-page="" ref={connect}')
     files[filename + '.tsx'] = local(
       '"use client";\nimport defaultContent from "./master.json";\n\nconst pageStyles = ' +
         JSON.stringify(styles) +
         ';\n' +
         motion +
+        interactiveMotionSource +
         interaction +
         '\n' +
         blocks +
@@ -101,11 +128,103 @@ export function pairedExport(project: Project, options: Options): Project {
     page.body = local(page.body)
     page.inlineCSS = local(page.inlineCSS)
   }
+  // Keep service URLs while sharing one flat implementation file.
+  const servicePages = project.pages.filter((page) => /^\/services?\/.+/.test(page.path))
+  if (servicePages.length) {
+    let name = 'ServiceDetails'
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = 'ServiceDetails' + n
+    const file = root + '/' + name + '.tsx'
+    const bodies = servicePages.map((page) => {
+      const source = files[page.file]
+      return {
+        page,
+        source,
+        body: source
+          .slice(source.indexOf('export default function Page('))
+          .replace(/^export default function Page\([^]*? = \{\}\) \{\n/, '')
+          .replace(/\n\}\s*$/, ''),
+      }
+    })
+    const names = new Set(
+      bodies.flatMap(({ source }) => Array.from(source.matchAll(/<Decor\.(\w+)/g), (m) => m[1])),
+    )
+    const blocks = definitions
+      .filter((d) => names.has(d.match(/^export (?:function|const) (\w+)/)?.[1] || ''))
+      .map((d) => d.replace(/^export /, ''))
+      .join('\n')
+    const prefix = bodies[0].source.slice(0, bodies[0].source.indexOf('export default function Page('))
+    const runtime = prefix.slice(0, prefix.indexOf('function connect(root:')) + interaction
+    const layouts = new Map<string, string[]>()
+    for (const { page, body } of bodies) {
+      const shared = body.replace(
+        'content.pages[' + JSON.stringify(page.key) + ']',
+        'content.pages[pageKey]',
+      )
+      const keys = layouts.get(shared) || []
+      keys.push(page.key)
+      layouts.set(shared, keys)
+    }
+    files[file] =
+      runtime +
+      '\n' +
+      local(blocks) +
+      (names.size ? '\nconst Decor = { ' + [...names].join(', ') + ' };\n' : '') +
+      'export default function Page({content = defaultContent, pageKey = ' +
+      JSON.stringify(servicePages[0].key) +
+      '}: {content?: typeof defaultContent; pageKey?: ' +
+      servicePages.map((p) => JSON.stringify(p.key)).join(' | ') +
+      '} = {}) {\n' +
+      [...layouts]
+        .map(
+          ([body, keys]) =>
+            ' if (' +
+            keys.map((key) => 'pageKey === ' + JSON.stringify(key)).join(' || ') +
+            ') {\n' +
+            body +
+            '\n }',
+        )
+        .join('\n') +
+      '\n return null;\n}\n'
+    for (const { page } of bodies) {
+      delete files[page.file]
+      page.file = file
+      const target = 'pages/' + page.path.slice(1) + '.tsx'
+      files[target] =
+        'export { default } from "' +
+        '../'.repeat(target.split('/').length - 1) +
+        file.slice(0, -4) +
+        '";\nexport function getStaticProps(){return {props:{pageKey:' +
+        JSON.stringify(page.key) +
+        '}}}\n'
+    }
+  }
   files[root + '/master.json'] = local(JSON.stringify(catalog, null, 2) + '\n')
   for (const [path, source] of Object.entries(project.files))
     if (path.startsWith('public/assets/')) files[local(path)] = local(source)
   for (const file of ['package.json', 'next.config.ts', '.gitignore'])
     if (project.files[file]) files[file] = project.files[file]
+  files['tsconfig.json'] =
+    JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2022',
+          lib: ['dom', 'dom.iterable', 'esnext'],
+          strict: true,
+          noEmit: true,
+          skipLibCheck: true,
+          esModuleInterop: true,
+          module: 'esnext',
+          moduleResolution: 'bundler',
+          resolveJsonModule: true,
+          isolatedModules: true,
+          jsx: 'react-jsx',
+        },
+        include: ['next-env.d.ts', 'pages/**/*.tsx', 'src/**/*.tsx'],
+        exclude: ['node_modules'],
+      },
+      null,
+      2,
+    ) + '\n'
   files['pages/_document.tsx'] =
     'import { Html, Head, Main, NextScript } from "next/document";\nexport default function Document(){return <Html><Head/><body><Main/><NextScript/></body></Html>}\n'
   files['README.md'] =
@@ -129,7 +248,10 @@ export function pairedExport(project: Project, options: Options): Project {
     format: options.format,
     layout: 'flat',
     files,
-    previewCSS: css,
+    previewCSS: css + interactiveMotionCSS,
+    previewScript:
+      ts.transpile(interactiveMotionSource, { target: ts.ScriptTarget.ES2022 }) +
+      '\ndocument.addEventListener("DOMContentLoaded",()=>connectInteractiveMotion(document.body),{once:true});',
     assets: project.assets.map((a) => ({ ...a, path: local(a.path) })),
   }
 }

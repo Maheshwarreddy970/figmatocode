@@ -49,6 +49,7 @@ async function inspect(page: Page) {
     ({ properties, inherited, viewportHeight }) => {
       for (const animation of document.getAnimations()) {
         animation.pause()
+        animation.currentTime = 0
         if (animation instanceof CSSTransition) animation.finish()
       }
       const output: Record<string, Record<string, string>> = {}
@@ -283,7 +284,7 @@ export async function layout(
   // Published Framer HTML often has explicit entrance metadata only in the hero.
   // Group related content once instead of animating every nested text span.
   const excluded = $(
-    'header,nav,[data-fp-menu],[data-export-slider],[data-framer-name="Header"],[data-framer-name="Menu Panel"]',
+    'header,nav,[data-fp-scroll-words],[data-fp-slideshow],[data-fp-ticker],[data-fp-archive],[data-fp-menu],[data-export-slider],[data-framer-name="Header"],[data-framer-name="Menu Panel"]',
   )
   const blocks =
     /^(?:heading|headline|section (?:title|head|header)|.+ (?:card|head|title|panel|copy|visual)|card|tag item|step|poster|polaroid|testimonial|product|prod|fcard|fnote|fpolaroid|cardbox|call to action|size picker|feature|faq item|gallery item|footer column)$/i

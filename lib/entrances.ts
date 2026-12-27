@@ -8,10 +8,36 @@ const number = (v: unknown, fallback = 0, max = 4000) =>
 export function readEntrances($: CheerioAPI) {
   const result = new Map<Element, string[]>()
   const source = $('#__framer__appearAnimationsContent').first().text()
-  if (!source) return result
+  // Inline word effects have no appear ID in published Framer HTML.
+  for (const el of $('[style]').toArray()) {
+    const style = el.attribs.style
+    if (!/opacity:\s*(?:0?\.001|0)(?:;|$)/.test(style) || !/transform:|filter:/.test(style)) continue
+    const classes: string[] = []
+    const values = [
+      ['x', /translateX\((-?[\d.]+)px\)/, 'px'],
+      ['y', /translateY\((-?[\d.]+)px\)/, 'px'],
+      ['turn', /rotate\((-?[\d.]+)deg\)/, 'deg'],
+      ['scale', /scale\(([\d.]+)\)/, ''],
+      ['blur', /blur\(([\d.]+)px\)/, 'px'],
+    ] as const
+    for (const [name, pattern, unit] of values) {
+      const match = style.match(pattern)
+      if (match && Math.abs(Number(match[1])) <= 4000)
+        classes.push('[--fp-' + name + ':' + Number(match[1]) + unit + ']')
+    }
+    if (el.name === 'span' && /blur\(/.test(style)) {
+      const index = $(el).prevAll('span').length
+      classes.push(
+        '[--fp-wait:' + Math.min(200 + index * 80, 2400) + 'ms]',
+        '[--fp-time:1000ms]',
+        '[--fp-ease:cubic-bezier(.16,1,.3,1)]',
+      )
+    }
+    result.set(el, classes)
+  }
   let data
   try {
-    data = JSON.parse(source)
+    data = JSON.parse(source || '{}')
   } catch {
     return result
   }
@@ -57,7 +83,7 @@ export function readEntrances($: CheerioAPI) {
   return result
 }
 
-export const entranceCSS = `@keyframes fp-appear {from {opacity:var(--fp-alpha,0);translate:var(--fp-x,0) var(--fp-y,0);rotate:var(--fp-turn,0deg);scale:var(--fp-scale,1)}}
+export const entranceCSS = `@keyframes fp-appear {from {opacity:var(--fp-alpha,0);translate:var(--fp-x,0) var(--fp-y,0);rotate:var(--fp-turn,0deg);scale:var(--fp-scale,1);filter:blur(var(--fp-blur,0px))}}
 @media (prefers-reduced-motion:no-preference) {
   [data-fp-reveal="custom"][data-fp-shown]:not([data-fp-shown="focus"]):not(:focus-within) {animation:fp-appear var(--fp-time,800ms) var(--fp-ease,cubic-bezier(.22,1,.36,1)) var(--fp-wait,0ms) backwards!important}
 }

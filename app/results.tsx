@@ -47,7 +47,7 @@ function previewHTML(page: Page, project: Project) {
   <meta charset="utf-8"><meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <script nonce="${nonce}">${template ? templatePreviewMotion : motionScript}</script>
+  <script nonce="${nonce}">${template ? templatePreviewMotion : motionScript}\n${project.previewScript || ''}</script>
   <style>${css.replace(/<\/style/gi, '<\\/style')}\na,button,input,form,textarea,select {pointer-events:none!important}</style>
   </head><body class="${bodyClass}">${embed(body)}</body></html>`
 }

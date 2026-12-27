@@ -92,7 +92,7 @@ const usesProxy = Boolean(
 const dispatcher = usesProxy ? new EnvHttpProxyAgent({ connections: 5 }) : direct
 
 export type Source = { url: URL; text: string }
-export type Reader = (url: URL, kind: 'html' | 'sitemap' | 'css') => Promise<Source>
+export type Reader = (url: URL, kind: 'html' | 'sitemap' | 'css' | 'script') => Promise<Source>
 
 // A proxy, DNS lookup or socket can fail before any HTTP response arrives.
 // Retry the complete GET so every attempt rechecks DNS and all redirect targets.
@@ -172,7 +172,9 @@ export function reader(signal: AbortSignal): Reader {
                 ? 'text/html,application/xhtml+xml'
                 : kind === 'css'
                   ? 'text/css'
-                  : 'application/xml,text/xml',
+                  : kind === 'script'
+                    ? 'text/javascript,application/javascript'
+                    : 'application/xml,text/xml',
             'user-agent': 'Mozilla/5.0 (compatible; Frameport/1.0; website exporter)',
           },
         })
@@ -191,7 +193,9 @@ export function reader(signal: AbortSignal): Reader {
               ? /text\/html|application\/xhtml/i
               : kind === 'css'
                 ? /text\/css/i
-                : /xml|text\/plain/i
+                : kind === 'script'
+                  ? /(?:java|ecma)script/i
+                  : /xml|text\/plain/i
           ).test(type)
         ) {
           await response.body?.cancel()

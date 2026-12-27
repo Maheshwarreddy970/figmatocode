@@ -50,7 +50,7 @@ export async function writeTemplate(
   )
     throw Error('Invalid template name.')
   const roots = [templateRoot(project), 'public' + assetRoot(project)]
-  const shell = new Set(['package.json', '.gitignore', 'README.md', 'next.config.ts'])
+  const shell = new Set(['package.json', '.gitignore', 'README.md', 'next.config.ts', 'tsconfig.json'])
   if (!!project.layout) roots.push('pages')
   const paths = [...Object.keys(project.files), ...project.assets.map((a) => 'public' + a.path)]
   for (const path of paths) {

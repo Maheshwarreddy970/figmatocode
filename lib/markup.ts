@@ -1,3 +1,4 @@
+import { restoreMotion } from './source-motion'
 import { readEntrances } from './entrances'
 import type { Bindings } from './content'
 import { isTag, isText, type AnyNode, type Element } from 'domhandler'
@@ -47,6 +48,7 @@ export function link(value: string, base: URL, routes: Map<string, string>, rout
 
 export async function prepare(doc: Document, read: Reader, warnings: Set<string>) {
   const { url, $ } = doc
+  await restoreMotion($, url, read, warnings)
   const entrances = readEntrances($)
   function resource(value: string, base: URL = url) {
     if (value.startsWith('#') || /^data:(?:image|font)\//i.test(value)) return value

@@ -65,7 +65,7 @@ test('generates editable JSX, compiles Tailwind, and keeps breakpoints', async (
   const jsx = project.files['pages/index.jsx']
   assert.match(jsx, /export default function Page/)
   assert.match(jsx, /className="[^"]*flex flex-col/)
-  assert.match(jsx, /data-fp-reveal="rise"/)
+  assert.match(jsx, /data-fp-reveal="custom"/)
   assert.match(jsx, /src="\/assets\/vector-1.svg"/)
   assert.match(project.files['public/assets/vector-1.svg'], /stroke-width="3"/)
   const data = JSON.parse(project.files['content/index.json'])
@@ -552,4 +552,3 @@ test('JSON collections keep FAQ rows editable and render newly added entries', a
   assert.match(html, /Fourth answer/)
   assert.equal((html.match(/<article/g) || []).length, 4)
 })
-

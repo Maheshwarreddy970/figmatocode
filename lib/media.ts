@@ -83,7 +83,6 @@ export async function bundleMedia(
         // A few font CDNs serve WOFF2 as generic binary data. Verify both
         // the header and declared length before assigning a font MIME type.
         const type =
-          project.format === 'template' &&
           result.type === 'application/octet-stream' &&
           result.bytes.length >= 48 &&
           result.bytes.toString('ascii', 0, 4) === 'wOF2' &&

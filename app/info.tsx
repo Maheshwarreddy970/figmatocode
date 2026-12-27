@@ -9,11 +9,11 @@ const faqs = [
   ],
   [
     'What’s inside the download?',
-    'The ZIP includes editable Next.js pages with Tailwind classes, animations and local assets. Each page folder contains index.jsx and index.json. Edit its JSON by section. It includes text, photo paths, links and section sizes on desktop and mobile.',
+    'The ZIP includes editable Next.js pages with Tailwind classes, animations and local assets. Pages use flat TSX files and share one master.json. Edit the JSON by page and section. It includes text, photo paths, links and section sizes on desktop and mobile.',
   ],
   [
     'How do I export a template folder?',
-    'Both options use the same files under src/templates. Each page folder contains index.jsx with its layout, animations and decorations, plus index.json with editable content. The download includes Next.js routes and project configuration. Save to an empty folder to run it, or import the page folders into your own project.',
+    'Both options use the same files under src/templates. The homepage is index.tsx; other pages use names such as About.tsx. Each includes its layout, animations and decorations. One master.json holds all editable content. The download includes Next.js routes and project configuration. Save to an empty folder to run it, or import the TSX files into your own project.',
   ],
   [
     'Will my whole site be included?',

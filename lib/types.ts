@@ -24,6 +24,7 @@ export type Project = {
   source: string
   format: Format
   previewCSS?: string
+  previewScript?: string
   pages: Page[]
   files: Record<string, string>
   warnings: string[]
