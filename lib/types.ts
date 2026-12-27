@@ -18,6 +18,7 @@ export type Page = {
 }
 export type Asset = { url: string; path: string }
 export type Project = {
+  layout?: 'paired' | 'flat'
   industry?: string
   name: string
   source: string

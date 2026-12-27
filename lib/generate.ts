@@ -1,8 +1,11 @@
+import { commonBlocks } from './common'
+import { pairedExport } from './paired'
+import { collections, pruneCollections } from './collections'
 import { builderTemplate } from './template'
 import { compact } from './compact'
 import { inlineLists } from './components'
 import { vectorLibrary } from './vectors'
-import { siteContent } from './content'
+import { siteContent, serialize, type Catalog } from './content'
 import { assetCatalog } from './assets'
 import { motionScript } from './motion'
 import { layout, withRenderer } from './layout'
@@ -35,8 +38,7 @@ document.addEventListener("click", (event) => {
 })
 `
 
-function component(page: Page, meta: Meta, markup: string, indices: number[]) {
-  const contentPath = '../'.repeat(page.file.split('/').length - 1) + contentFile
+function pageBody(page: Page, meta: Meta, markup: string, indices: number[]) {
   const css = page.inlineCSS.replaceAll('\\', '\\\\').replaceAll('`', '\\`').replaceAll('${', '\\${')
   const head = meta.headLinks
     .map(
@@ -46,22 +48,11 @@ function component(page: Page, meta: Meta, markup: string, indices: number[]) {
         '"' +
         (lang ? ' hrefLang={' + JSON.stringify(lang) + '}' : '') +
         ' href={content.links[' +
-        indices[i] +
+        (page.file.endsWith('/[...slug].jsx') ? 'headIds[' + i + ']' : indices[i]) +
         ']} />',
     )
     .join('\n')
-  const key = JSON.stringify(page.key)
-  return `import Head from "next/head"
-import content from "${contentPath}"
-${meta.slider ? 'import Script from "next/script"' : ''}
-
-function startMotion(node) {
-  if (node) window.dispatchEvent(new Event("fp:ready"))
-}
-export default function Page() {
-  const { title, description, sections } = content.pages[${key}]
-  return (
-    <>
+  return `    <>
       <Head>
         <title>{title}</title>
         <meta name="description" content={description} />
@@ -71,7 +62,69 @@ ${css ? '        <style>{`\n' + css + '\n`}</style>' : ''}
       ${meta.slider ? '<Script src="/carousel.js" />' : ''}
       ${markup}
     </>
-  )
+`
+}
+
+type PageView = { page: Page; body: string; slider: boolean; headIds: number[] }
+
+function component(file: string, views: PageView[]) {
+  const base = '../'.repeat(file.split('/').length - 1)
+  const dynamic = file.endsWith('/[...slug].jsx')
+  const layouts = [...new Set(views.map((v) => v.body))]
+  const imports = [
+    'import Head from "next/head"',
+    'import content from "' + base + contentFile + '"',
+    views.some((v) => v.slider) ? 'import Script from "next/script"' : '',
+    layouts.some((body) => body.includes('<Decor.'))
+      ? 'import * as Decor from "' + base + 'components/common/decorations"'
+      : '',
+  ].filter(Boolean)
+  const routes = views.map(({ page, body, headIds }) => ({
+    route: page.path,
+    contentKey: page.key,
+    ...(headIds.length ? { headIds } : {}),
+    ...(layouts.length > 1 ? { layout: layouts.indexOf(body) } : {}),
+  }))
+  const staticPaths = dynamic
+    ? `
+const services = ${JSON.stringify(routes, null, 2)}
+
+export function getStaticPaths() {
+  return { paths: services.map(({ route }) => route), fallback: false }
+}
+
+export function getStaticProps({ params }) {
+  const slug = params.slug.join("/")
+  return { props: services.find(({ route }) => route.split("/").slice(2).join("/") === slug) }
+}
+`
+    : ''
+  const args = dynamic
+    ? '{ contentKey' +
+      (views.some((v) => v.headIds.length) ? ', headIds' : '') +
+      (layouts.length > 1 ? ', layout' : '') +
+      ' }'
+    : ''
+  const key = dynamic ? 'contentKey' : JSON.stringify(views[0].page.key)
+  const render = layouts
+    .map(
+      (body, i) =>
+        '  ' +
+        (i < layouts.length - 1 ? 'if (layout === ' + i + ') ' : '') +
+        'return (\n' +
+        body +
+        '  )',
+    )
+    .join('\n')
+  return `${imports.join('\n')}
+${staticPaths}
+function startMotion(node) {
+  if (node) window.dispatchEvent(new Event("fp:ready"))
+}
+
+export default function Page(${args}) {
+  const { title, description, sections } = content.pages[${key}]
+${render}
 }
 `
 }
@@ -82,7 +135,7 @@ function nextDocument(attrs: Record<string, { lang: string; className: string }>
 const pages = ${JSON.stringify(attrs, null, 2)}
 
 export default function Document({ __NEXT_DATA__ }) {
-  const page = pages[__NEXT_DATA__.page] || {}
+  const page = pages[__NEXT_DATA__.props?.pageProps?.route || __NEXT_DATA__.page] || {}
   return (
     <Html lang={page.lang || "en"} className="motion-safe:scroll-smooth scroll-pt-20">
       <Head>
@@ -128,7 +181,7 @@ Edit content/index.json and rebuild before publishing. Replace values in place s
 
 Each section's size records width × height in CSS pixels at export time. Desktop uses a 1440 × 900 viewport and mobile uses 390 × 844. The measurements are for reference. Use Tailwind classes to adjust the layout. The linkIds and imageIds lists show which entries a section uses in the site-wide links and images arrays, counting from zero. Edit the URLs in those arrays.
 
-Each page uses the desktop structure with responsive styles from matching smaller layouts. Review navigation and any content unique to the original phone layout. Repeated rows use inline array maps within the page. Static vectors are saved once in public/assets and used as images. Some graphics, such as SVGs with editable text, stay inline.
+Each page uses the desktop structure with responsive styles from matching smaller layouts. Review navigation and any content unique to the original phone layout. Repeated rows read arrays of objects from their section in content/index.json. Edit, reorder or duplicate a whole object to change the corresponding card, service, FAQ or testimonial. Each row retains its own text, image, link and any differing classes. Static vectors are saved once in public/assets and used as images. Some graphics, such as SVGs with editable text, stay inline.
 
 ${pages.map((p) => '- ' + p.path + ' → ' + p.file + ' → pages[' + JSON.stringify(p.key) + ']').join('\n')}
 
@@ -139,6 +192,15 @@ Tailwind classes are precompiled. Run npm run styles after adding classes. Share
 }
 
 export async function generate(options: Options, read: Reader, progress: Progress): Promise<Project> {
+  return pairedExport(await generateRaw({ ...options, format: 'next' }, read, progress, true), options)
+}
+
+export async function generateRaw(
+  options: Options,
+  read: Reader,
+  progress: Progress,
+  folders = false,
+): Promise<Project> {
   const warnings = new Set<string>(),
     used = new Set<string>()
   const stacks = new Map<string, string>()
@@ -228,12 +290,24 @@ export async function generate(options: Options, read: Reader, progress: Progres
   if (options.format === 'template') used.add('overflow-x-clip').add('invert')
   const utilities = await tailwindCSS(used, source)
   files[contentFile] = json
+  const structured: Catalog = JSON.parse(json)
   const attrs: Record<string, { lang: string; className: string }> = {}
   const pages: Page[] = []
+  const modules = new Map<string, PageView[]>()
+  const typed = folders ? new WeakMap<import('domhandler').Element, string>() : undefined
+  const blocks = commonBlocks(
+    options.format === 'template' ? [] : docs.map((doc) => doc.$('body *').toArray()),
+    bindings,
+    typed,
+  )
+  if (blocks.source) files['components/common/decorations.jsx'] = blocks.source
   progress('Writing Next.js pages…')
   for (const [i, meta] of inputs.entries()) {
     const { doc, route, title, bodyClass, inlineCSS } = meta
-    const file = 'pages/' + (route || 'index') + '.jsx'
+    const file =
+      'pages/' +
+      ((folders ? route : route.replace(/^(services?)\/.+$/i, '$1/[...slug]')) || 'index') +
+      '.jsx'
     const page = {
       key: pageKeys[i],
       file,
@@ -249,13 +323,25 @@ export async function generate(options: Options, read: Reader, progress: Progres
     }
     if (meta.slider) files['public/carousel.js'] = controls
     try {
-      const lists = inlineLists(doc.$('body *').toArray(), bindings)
-      files[file] = component(
+      const lists = inlineLists(
+        doc.$('body *').toArray(),
+        bindings,
+        typed,
+        blocks.references,
+        collections(structured, page.key),
+      )
+      const body = pageBody(
         page,
         meta,
-        jsx(doc.$('body').contents().toArray(), bindings, { lists }),
+        jsx(doc.$('body').contents().toArray(), bindings, {
+          lists,
+          common: blocks.references,
+          guards: typed,
+        }),
         headIndices[i],
       )
+      if (!modules.has(file)) modules.set(file, [])
+      modules.get(file)!.push({ page, body, slider: meta.slider, headIds: headIndices[i] })
     } catch {
       throw new ConversionError(
         'Could not generate JSX for ' + page.path + '. The page may be nested too deeply.',
@@ -264,6 +350,7 @@ export async function generate(options: Options, read: Reader, progress: Progres
     attrs[page.path] = { lang: meta.lang, className: bodyClass }
     pages.push(page)
   }
+  for (const [file, views] of modules) files[file] = component(file, views)
   files['pages/_document.jsx'] = nextDocument(attrs)
   files['public/styles/tailwind.css'] = utilities
   files['public/motion.js'] = motionScript
@@ -282,5 +369,7 @@ export async function generate(options: Options, read: Reader, progress: Progres
     return builderTemplate(project, options.templateName, options.industry, commonCSS)
   }
   projectFiles(project)
+  pruneCollections(structured, files, pages)
+  files[contentFile] = serialize(structured)
   return project
 }

@@ -1,3 +1,4 @@
+import { templateRoot } from './template-paths'
 import { withRenderer } from './layout'
 import { contentFile, type Progress, type Project } from './types'
 import { serialize, type Catalog } from './content'
@@ -5,7 +6,20 @@ import { serialize, type Catalog } from './content'
 // Measure the finished markup with the actual local fonts and images. All
 // requests, even during measurement, are intercepted in the offline context.
 export async function measureSections(project: Project, progress: Progress) {
-  const catalog: Catalog = JSON.parse(project.files[contentFile])
+  const paired = project.layout === 'paired'
+  const contents = paired
+    ? project.pages.map((p) => JSON.parse(project.files[p.file.replace(/jsx$/, 'json')]))
+    : []
+  const catalog: Catalog = paired
+    ? {
+        pages: Object.fromEntries(project.pages.map((p, i) => [p.key, contents[i].page])),
+        shared: contents[0].shared,
+        links: [],
+        images: [],
+      }
+    : JSON.parse(
+        project.files[project.layout === 'flat' ? templateRoot(project) + '/master.json' : contentFile],
+      )
   const resources = new Map(project.assets.map((a) => [a.path, a.url]))
   await withRenderer(async (tab) => {
     await tab.emulateMedia({ reducedMotion: 'reduce' })
@@ -27,7 +41,8 @@ export async function measureSections(project: Project, progress: Progress) {
     })
     for (const [i, page] of project.pages.entries()) {
       progress('Measuring sections · ' + (i + 1) + '/' + project.pages.length)
-      const css = page.inlineCSS + '\n' + project.files['public/styles/tailwind.css']
+      const css =
+        page.inlineCSS + '\n' + (project.previewCSS || project.files['public/styles/tailwind.css'])
       html =
         '<!doctype html><meta charset="utf-8"><style>' +
         css.replace(/<\/style/gi, '<\\/style') +
@@ -61,5 +76,12 @@ export async function measureSections(project: Project, progress: Progress) {
       }
     }
   })
-  project.files[contentFile] = serialize(catalog)
+  if (paired)
+    project.pages.forEach((p, i) => {
+      project.files[p.file.replace(/jsx$/, 'json')] =
+        JSON.stringify({ ...contents[i], shared: catalog.shared }, null, 2) + '\n'
+    })
+  else
+    project.files[project.layout === 'flat' ? templateRoot(project) + '/master.json' : contentFile] =
+      serialize(catalog)
 }

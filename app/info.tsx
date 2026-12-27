@@ -9,11 +9,11 @@ const faqs = [
   ],
   [
     'What’s inside the download?',
-    'The ZIP includes editable Next.js pages with Tailwind classes, animations and local assets. Edit content/index.json by page and section. It includes text, photo paths, links and section sizes on desktop and mobile.',
+    'The ZIP includes editable Next.js pages with Tailwind classes, animations and local assets. Each page folder contains index.jsx and index.json. Edit its JSON by section. It includes text, photo paths, links and section sizes on desktop and mobile.',
   ],
   [
     'How do I export a template folder?',
-    'Choose Template folder and enter the industry and template name. Save to the root of your Next.js project or merge the ZIP there, then run node scripts/templates.mjs. The template goes under src/templates. Edit headings, accent words, links and sections in seed.ts. Nested pages include top-level files for your registry. Your project supplies @/lib/model, @/components/blocks, @/lib/utils and Tailwind.',
+    'Both options use the same files under src/templates. Each page folder contains index.jsx with its layout, animations and decorations, plus index.json with editable content. The download includes Next.js routes and project configuration. Save to an empty folder to run it, or import the page folders into your own project.',
   ],
   [
     'Will my whole site be included?',

@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import ts from 'typescript'
-import { generate } from '../lib/generate'
+import { generateRaw as generate } from '../lib/generate'
 import { isPublicIP, publicURL, readWithRetry, ConversionError, type Reader } from '../lib/network'
 import { MAX_PAGES, type Options } from '../lib/types'
 
@@ -444,7 +444,8 @@ test('deduplicates static vectors, preserves their colors and keeps editable SVG
     noop,
   )
   const file = result.files['pages/index.jsx']
-  assert.equal(file.match(/src="\/assets\/vector-1.svg"/g)?.length, 2)
+  assert.equal(file.match(/<Decor.Vector1 \/>/g)?.length, 2)
+  assert.match(result.files['components/common/decorations.jsx'], /src="\/assets\/vector-1.svg"/)
   assert.equal(Object.keys(result.files).filter((k) => k.endsWith('.svg')).length, 1)
   assert.match(file, /<svg/)
   assert.match(result.files['content/index.json'], /Editable/)
@@ -453,3 +454,102 @@ test('deduplicates static vectors, preserves their colors and keeps editable SVG
   assert.match(vector, /fill="#12abcd"/i)
   assert.doesNotMatch(vector, /evil|currentColor|onclick|<script/)
 })
+
+test('shares an SVG registry and static graphics across service URLs while keeping editable fields local', async () => {
+  const graphic = '<div style="width:30px"><img src="/star.svg"></div>'
+  const registry =
+    '<div id="svg-templates" aria-hidden="true">\n<svg id="mark" viewBox="0 0 8 8"><path d="M0 0L3 3"/></svg>\n</div>'
+  const service = (name: string) =>
+    page(
+      '<section id="intro"><div><h1>' +
+        name +
+        '</h1><img src="/' +
+        name +
+        '.jpg"></div>' +
+        graphic +
+        '</section>' +
+        registry,
+    )
+  const project = await generate(
+    { ...entry, scope: 'site' },
+    mock({
+      '/': page('<a href="/services/cut">Cut</a><a href="/services/wash">Wash</a>' + graphic + registry),
+      '/services/cut': service('Trim'),
+      '/services/wash': service('Bath'),
+    }),
+    noop,
+  )
+  const files = project.files,
+    shared = files['components/common/decorations.jsx']
+  assert.equal(shared.match(/id="svg-templates"/g)?.length, 1)
+  assert.doesNotMatch(shared, /content\.|sections\.|Trim|Bath|startMotion/)
+  assert.match(files['pages/index.jsx'], /<Decor.SvgTemplates \/>/)
+  assert.match(files['pages/index.jsx'], /<Decor.Decoration/)
+  const path = 'pages/services/[...slug].jsx',
+    code = files[path]
+  assert.deepEqual(
+    Object.keys(files).filter((f) => f.startsWith('pages/services/')),
+    [path],
+  )
+  assert.equal(code.match(/<h1/g)?.length, 1)
+  assert.match(code, /\.\.\/\.\.\/components\/common\/decorations/)
+  const api: Record<string, any> = {}
+  const compiled = ts.transpileModule(code, {
+    compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+    fileName: path,
+    reportDiagnostics: true,
+  })
+  assert.deepEqual(compiled.diagnostics, [])
+  new Function('exports', 'require', compiled.outputText)(api, () => ({}))
+  assert.deepEqual(api.getStaticPaths().paths.sort(), ['/services/cut', '/services/wash'])
+  const data = JSON.parse(files['content/index.json'])
+  for (const [slug, name] of [
+    ['cut', 'Trim'],
+    ['wash', 'Bath'],
+  ]) {
+    const { props } = api.getStaticProps({ params: { slug: [slug] } })
+    assert.equal(data.pages[props.contentKey].sections.intro.headings[0], name)
+  }
+})
+
+test('JSON collections keep FAQ rows editable and render newly added entries', async () => {
+  const result = await generate(
+    entry,
+    mock({
+      '/': page(
+        '<section id="faq"><h2>Questions</h2>' +
+          ['One', 'Two', 'Three']
+            .map((x) => '<article><h3>' + x + '?</h3><p>Answer ' + x + '</p></article>')
+            .join('') +
+          '</section>',
+      ),
+    }),
+    noop,
+  )
+  const code = result.files['pages/index.jsx'],
+    data = JSON.parse(result.files['content/index.json'])
+  assert.match(code, /sections.faq.questions.map/)
+  assert.equal(data.pages.home.sections.faq.questions.length, 3)
+  assert.deepEqual(data.pages.home.sections.faq.headings, ['Questions'])
+  const rows = data.pages.home.sections.faq.questions
+  rows.push({ ...rows[0], heading: 'Four?', text: 'Fourth answer' })
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { createElement } = await import('react')
+  const api: Record<string, any> = {}
+  const compiled = ts.transpileModule(code, {
+    fileName: 'index.jsx',
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+  })
+  new Function('exports', 'require', compiled.outputText)(api, (name: string) =>
+    name.endsWith('.json') ? data : name === 'next/head' ? () => null : require(name),
+  )
+  const html = renderToStaticMarkup(createElement(api.default))
+  assert.match(html, /Four\?/)
+  assert.match(html, /Fourth answer/)
+  assert.equal((html.match(/<article/g) || []).length, 4)
+})
+

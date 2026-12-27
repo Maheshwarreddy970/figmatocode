@@ -1,3 +1,4 @@
+import { commonBlocks } from './common'
 import { load, type CheerioAPI } from 'cheerio'
 import { isTag, isText, type AnyNode, type Element } from 'domhandler'
 import type { Bindings, Catalog } from './content'
@@ -185,14 +186,45 @@ function bindSection(
   style(root, 'section')
 }
 
+type TemplateView = {
+  sprite?: string
+  bodyClass: string
+  branches: string[]
+  css: string
+  entry: string
+}
+const viewKey = ({ bodyClass, branches, css, sprite }: TemplateView) =>
+  JSON.stringify([bodyClass, branches, css, sprite])
+
 function renderPage(
   component: string,
   route: string,
-  bodyClass: string,
-  branches: string[],
-  css: string,
+  views: TemplateView[],
   sharedStyles: boolean,
+  service = false,
 ) {
+  const multiple = views.length > 1
+  const branches = views.flatMap((view, i) =>
+    view.branches.map((branch) => (multiple ? branch.replace('case "', 'case "' + i + ':') : branch)),
+  )
+  const select = (values: string[]) =>
+    new Set(values).size === 1 ? JSON.stringify(values[0]) : JSON.stringify(values) + '[layout]'
+  const bodyClass = select(views.map((view) => view.bodyClass))
+  const css = views.some((view) => view.css)
+    ? select(views.map((view) => view.css.replace(/<\/style/gi, '<\\/style')))
+    : ''
+  const entries = multiple
+    ? views
+        .map(
+          (_, i) =>
+            'export const Layout' +
+            i +
+            ' = (props: RenderProps) => <ServicePage {...props} layout={' +
+            i +
+            '} />;',
+        )
+        .join('\n')
+    : ''
   const primary = route ? 'intro' : 'hero'
   const usesLink = branches.some((branch) => branch.includes('linkFor('))
   const imports = usesLink ? ', siteLink' : ''
@@ -216,11 +248,22 @@ function part(value: string, start: number, end?: number, letters = false) {
 }
 `
     : ''
-  const motionImport = route.includes('/') ? '../'.repeat(route.split('/').length - 1) : './'
-  const styles = [
-    sharedStyles ? 'styles' : '',
-    css ? JSON.stringify(css.replace(/<\/style/gi, '<\\/style')) : '',
-  ].filter(Boolean)
+  const sprites = views
+    .map(({ sprite }, i) =>
+      sprite
+        ? multiple
+          ? '{layout === ' + i + ' && <Decor.' + sprite + ' />}'
+          : '<Decor.' + sprite + ' />'
+        : '',
+    )
+    .filter(Boolean)
+    .join('\n      ')
+  const motionImport = service ? '../../' : './'
+  const decor =
+    sprites || branches.some((b) => b.includes('<Decor.'))
+      ? 'import * as Decor from "' + (service ? './' : './components/common/') + 'decorations";'
+      : ''
+  const styles = [sharedStyles ? 'styles' : '', css].filter(Boolean)
   const inline = '<style>{' + styles.join(' + ') + '}</style>'
   return `"use client";
 
@@ -228,11 +271,13 @@ import { Block, isBlock } from "@/components/blocks";
 import { type RenderProps, sectionKind, sectionOrder${imports}, visible } from "@/lib/model";
 import { cn } from "@/lib/utils";
 import { connectMotion } from "${motionImport}motion";
+${decor}
 ${sharedStyles ? 'import { styles } from "' + motionImport + 'styles";' : ''}
 ${part}
-export default function ${component}({ page, settings, base, links }: RenderProps) {
+${entries}
+${multiple ? '' : 'export default '}function ${component}({ page, settings, base, links${multiple ? ', layout' : ''} }: RenderProps${multiple ? ' & { layout: number }' : ''}) {
 ${helper}  return (
-    <main id="content" ref={connectMotion}${bodyClass ? ' className={' + JSON.stringify(bodyClass) + '}' : ''}>
+    <main id="content" ref={connectMotion} className={${bodyClass}}>
       {sectionOrder(page).map((id) => {
         if (isBlock(page, id))
           return (
@@ -242,7 +287,7 @@ ${helper}  return (
         if (!visible(data)) return null;
         const { fields: f, styles: s } = data;
         const kind = sectionKind(page, id);
-        switch (kind) {
+        switch (${multiple ? 'layout + ":" + kind' : 'kind'}) {
 ${branches.join('\n')}
           default: {
             const Heading = id === "${primary}" ? "h1" : "h2";
@@ -260,6 +305,7 @@ ${branches.join('\n')}
           }
         }
       })}
+      ${sprites}
       ${inline}
     </main>
   );
@@ -303,7 +349,7 @@ export function builderTemplate(
   }
   const bindings: Bindings = new WeakMap()
   const guards = new WeakMap<Element, string>()
-  for (const page of project.pages) {
+  const inputs = project.pages.map((page) => {
     const route = routes.get(page.path)!
     const key = slugs.get(route)!
     const title = labelFor(route)
@@ -311,6 +357,9 @@ export function builderTemplate(
     const sections: Record<string, Fields> = Object.create(null)
     pages[key] = { title, description: source.description, sections }
     const $ = load('<body>' + local(page.body) + '</body>')
+    const sprite = $('#svg-templates[aria-hidden=true]').first()
+    const registry =
+      sprite.length && !sprite.text().trim() ? [...sprite.toArray(), ...sprite.find('*').toArray()] : []
     const roots = layouts($, !route)
     for (const { root } of roots) prepareCopy($, root)
     const body = roots.map(({ root, id }) => $.html($(root).clone().attr('id', id))).join('\n')
@@ -319,9 +368,27 @@ export function builderTemplate(
       sections[id] = fields
       bindSection($, root, fields, links, photos, bindings, guards)
     }
+    return { page, route, key, title, $, roots, body, registry }
+  })
+  const blocks = commonBlocks(
+    inputs.flatMap(({ $, roots, registry }) => [
+      registry,
+      ...roots.map(({ root }) => $(root).find('*').toArray()),
+    ]),
+    bindings,
+    guards,
+  )
+  if (blocks.source) files[folder + '/components/common/decorations.tsx'] = blocks.source
+  const services: TemplateView[] = []
+  for (const { page, route, key, title, $, roots, body, registry } of inputs) {
     const branches = roots.map(({ id, root }) => {
-      const lists = inlineLists($(root).find('*').toArray(), bindings, guards)
-      const source = jsx([root], bindings, { guards, section: root, lists }, 6)
+      const lists = inlineLists($(root).find('*').toArray(), bindings, guards, blocks.references)
+      const source = jsx(
+        [root],
+        bindings,
+        { guards, section: root, lists, common: blocks.references },
+        6,
+      )
       return (
         '          case ' +
         JSON.stringify(id) +
@@ -330,12 +397,11 @@ export function builderTemplate(
         '\n            );'
       )
     })
-    const file = folder + '/' + componentPath(route)
-    if (route.includes('/'))
-      files[folder + '/' + key + '.tsx'] = 'export { default } from "./' + route + '";\n'
+    const service = /^services?\//.test(route)
+    const file = folder + '/' + (service ? 'components/common/service-page.tsx' : componentPath(key))
     const className = title.replaceAll(' ', '')
     const component =
-      /^[A-Z]/.test(className) && !['Block', 'RenderProps', 'React', 'Motion'].includes(className)
+      /^[A-Z]/.test(className) && !['Block', 'RenderProps', 'React', 'Decor'].includes(className)
         ? className
         : 'Page' + className
     // The host supplies the outer shell. Clip decorative elements which used
@@ -345,15 +411,33 @@ export function builderTemplate(
       page.inlineCSS.replace(':where(body, body *)', ':where(#content, #content *)'),
     )
     const inlineCSS = [localCSS, templateMotionCSS].filter(Boolean).join('\n')
-    files[file] = renderPage(
-      component,
-      route,
+    const view = {
+      sprite: blocks.references.get(registry[0]),
       bodyClass,
       branches,
-      sharedStyles ? localCSS : inlineCSS,
-      sharedStyles,
-    )
+      css: sharedStyles ? localCSS : inlineCSS,
+      entry: folder + '/' + componentPath(key),
+    }
+    if (service) services.push(view)
+    else files[file] = renderPage(component, route, [view], sharedStyles)
     output.push({ ...page, key, path: '/' + (route ? key : ''), body, bodyClass, inlineCSS, file })
+  }
+  if (services.length) {
+    const unique = [...new Map(services.map((v) => [viewKey(v), v])).values()]
+    files[folder + '/components/common/service-page.tsx'] = renderPage(
+      'ServicePage',
+      'services',
+      unique,
+      sharedStyles,
+      true,
+    )
+    for (const v of services) {
+      const index = unique.findIndex((u) => viewKey(u) === viewKey(v))
+      files[v.entry] =
+        'export { ' +
+        (unique.length === 1 ? 'default' : 'Layout' + index + ' as default') +
+        ' } from "./components/common/service-page";\n'
+    }
   }
   files[folder + '/motion.ts'] = templateMotionSource
   files[folder + '/seed.ts'] = seedSource(

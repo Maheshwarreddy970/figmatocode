@@ -37,7 +37,7 @@ function previewHTML(page: Page, project: Project) {
     .replaceAll('&', '&amp;')
     .replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;')
-  const template = project.format === 'template'
+  const template = project.format === 'template' && !project.layout
   const body = template ? '<main id="content">' + page.body + '</main>' : page.body
   // Only our own motion helper can execute. The frame retains an opaque origin.
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) =>
@@ -90,7 +90,14 @@ export function Results({ project, close }: { project: Project; close: () => voi
   const [packaging, setPackaging] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const template = project.format === 'template'
-  const catalog = template ? templateRoot(project) + '/seed.ts' : contentFile
+  const catalog =
+    project.layout === 'flat'
+      ? templateRoot(project) + '/master.json'
+      : project.layout === 'paired'
+        ? page.file.replace(/jsx$/, 'json')
+        : template
+          ? templateRoot(project) + '/seed.ts'
+          : contentFile
   const picker = (
     window as Window & {
       showDirectoryPicker?: (options: { mode: 'readwrite' }) => Promise<FileSystemDirectoryHandle>
@@ -125,9 +132,7 @@ export function Results({ project, close }: { project: Project; close: () => voi
       const directory = await picker.call(window, { mode: 'readwrite' })
       const { writeTemplate } = await import('../lib/archive')
       const count = await writeTemplate(project, directory, setPackaging)
-      setStatus(
-        'Saved ' + count + ' files in ' + directory.name + ' · ' + templateRoot(project) + '/seed.ts',
-      )
+      setStatus('Saved ' + count + ' files in ' + directory.name)
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
         setStatus(
@@ -283,7 +288,7 @@ export function Results({ project, close }: { project: Project; close: () => voi
         {packaging ||
           status ||
           project.warnings.join(' ') ||
-          (template && 'Save to your Next.js project root and run node scripts/templates.mjs.') ||
+          (template && 'Save to an empty folder, then run npm install and npm run dev.') ||
           'Static export. Reconnect forms, CMS data and custom interactions before publishing.'}
       </div>
     </dialog>

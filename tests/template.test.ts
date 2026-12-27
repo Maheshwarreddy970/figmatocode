@@ -2,7 +2,7 @@ import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { unzipSync } from 'fflate'
 import ts from 'typescript'
-import { generate } from '../lib/generate'
+import { generateRaw as generate } from '../lib/generate'
 import { templateRoutes, folderName, componentPath, pageSlugs } from '../lib/template-paths'
 import { bundleMedia } from '../lib/media'
 import { projectZip, writeTemplate } from '../lib/archive'
@@ -79,8 +79,8 @@ test('builder export follows the supplied seed contract, resolves media and rend
       'src/templates/petcare/classic/contact.tsx',
       'src/templates/petcare/classic/about.tsx',
       'src/templates/petcare/classic/services.tsx',
-      'src/templates/petcare/classic/services/full-groom.tsx',
-      'src/templates/petcare/classic/services/bath.tsx',
+      'src/templates/petcare/classic/components/common/service-page.tsx',
+      'src/templates/petcare/classic/components/common/decorations.tsx',
       'public/assets/petcare/classic/media-1.webp',
       'public/assets/petcare/classic/vector-1.svg',
     ].sort(),
@@ -101,7 +101,7 @@ test('builder export follows the supplied seed contract, resolves media and rend
     function modules(name: string) {
       if (name === 'react') return require('react')
       if (name.endsWith('/motion')) return loadSource('motion.ts')
-      if (name.startsWith('./services/')) return loadSource(name.slice(2) + '.tsx')
+      if (name.startsWith('./components/common/')) return loadSource(name.slice(2) + '.tsx')
       if (name === '@/lib/model')
         return {
           sectionOrder: (page: any) => page.order || Object.keys(page.sections),
@@ -165,6 +165,8 @@ test('builder export follows the supplied seed contract, resolves media and rend
   assert.match(render('home'), /href="#story"/)
   assert.match(render('home'), /overflow-x-clip/)
   assert.ok(render('home').includes('src="/assets/petcare/classic/vector-1.svg"'))
+  assert.match(render('full-groom'), /Full groom/)
+  assert.match(render('bath'), /Soak/)
   assert.match(render('services'), /href="\/tenant\/full-groom"/)
   assert.match(render('contact'), /href="mailto:info@example.com"/)
   assert.ok(render('home').includes('src="/assets/petcare/classic/media-1.webp"'))
@@ -266,3 +268,4 @@ test('template motion runs once per element inside an editor iframe and observes
     assert.equal(await frame.locator('p').evaluate((n) => getComputedStyle(n).animationName), 'none')
   })
 })
+

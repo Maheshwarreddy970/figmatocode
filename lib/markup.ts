@@ -308,6 +308,7 @@ function jsxAttribute(
 type RenderOptions = {
   props?: WeakMap<AnyNode, Record<string, string>>
   lists?: WeakMap<Element, string>
+  common?: WeakMap<Element, string>
   row?: Element
   guards?: WeakMap<Element, string>
   section?: Element
@@ -330,6 +331,8 @@ export function jsx(
       if (!isTag(node) || !safeTags.has(node.name)) return ''
       const list = options.lists?.get(node)
       if (list !== undefined) return list.replaceAll('\n', '\n' + '  '.repeat(depth))
+      const common = options.common?.get(node)
+      if (common) return '<Decor.' + common + ' />'
       const isSvg = parentSVG || node.name === 'svg'
       const tag = node.name
       const attrs = Object.entries(node.attribs)
@@ -351,7 +354,10 @@ export function jsx(
         (options.section === node
           ? ' key={id} id={id} style={{ backgroundColor: f["background-color"] || undefined }}'
           : '') +
-        (depth === 3 && !options.guards && !options.props && node === nodes.find(isTag)
+        (depth === 3 &&
+        !options.guards &&
+        !options.props &&
+        node === nodes.find((n) => isTag(n) && !options.common?.has(n))
           ? ' ref={startMotion}'
           : '') +
         attrs

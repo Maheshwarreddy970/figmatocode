@@ -4,7 +4,7 @@ import { load } from 'cheerio'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
-import { generate } from '../lib/generate'
+import { generateRaw as generate } from '../lib/generate'
 import { withRenderer } from '../lib/layout'
 import type { Format } from '../lib/types'
 
@@ -257,3 +257,4 @@ for (const format of ['next', 'template'] as const) {
       )
   })
 }
+

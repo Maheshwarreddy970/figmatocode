@@ -59,7 +59,7 @@ export async function POST(request: Request) {
       try {
         const project = await generate(options, reader(signal), (progress) => send({ progress }))
         await bundleMedia(project, signal, (progress) => send({ progress }))
-        if (options.format === 'next') await measureSections(project, (progress) => send({ progress }))
+        await measureSections(project, (progress) => send({ progress }))
         send({ project })
       } catch (error) {
         send({

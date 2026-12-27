@@ -33,26 +33,6 @@ export function layouts($: CheerioAPI, home: boolean): Layout[] {
   const result: Layout[] = []
   const used = new Set<string>()
   const body = $('body')[0]
-  // Static symbols were externalized before template extraction. Resolve
-  // their <use> instances before dropping the hidden sprite container.
-  const symbols = new Map<string, string>()
-  for (const node of $('#svg-templates img[id][src]').toArray()) {
-    const { id, src } = node.attribs
-    if (src.startsWith('/assets/')) symbols.set('#' + id, src)
-  }
-  for (const use of $('svg > use:only-child').toArray()) {
-    const src = symbols.get(use.attribs.href || use.attribs['xlink:href'])
-    if (!src || !use.parent || !isTag(use.parent)) continue
-    const svg = use.parent
-    const { viewBox, xmlns, ...rest } = svg.attribs
-    const icon = $('<img>').attr({ ...rest, src, alt: rest['aria-label'] || '' })
-    const bg = $(svg)
-      .parent()
-      .attr('class')
-      ?.match(/(?:^| )bg-\[#([a-f0-9]{6})\]/i)?.[1]
-    if (bg && [0, 2, 4].every((i) => parseInt(bg.slice(i, i + 2), 16) < 95)) icon.addClass('invert')
-    $(svg).replaceWith(icon)
-  }
   $('#svg-templates[aria-hidden=true],body > #overlay:empty').remove()
   for (const node of $('[data-section],nav,header,footer').toArray()) {
     const label = node.attribs['data-section'] || ''

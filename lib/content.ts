@@ -125,12 +125,14 @@ export function siteContent(inputs: Input[]) {
     pageKeys.push(key)
     const sections: Group = Object.create(null)
     data.pages[key] = { title, description, sections }
+    const service = /^services?\//i.test(route)
     const parents = new WeakMap<AnyNode, string>()
     for (const el of doc.$('body,body *').toArray()) {
       const a = el.attribs
       const name = a['data-section'] || (el.parent && parents.get(el.parent)) || 'other'
       parents.set(el, name)
       const shared = sharedNames.has(name)
+      const scope = (shared ? 'content.shared.' : 'sections.') + name
       const group = shared ? data.shared : sections
       const section = () => (group[name] ??= a['data-section'] ? { size: {} } : {})
       if (a['data-section']) section()
@@ -138,13 +140,23 @@ export function siteContent(inputs: Input[]) {
         const id = href(a.href)
         const ids = (section().linkIds ??= [])
         if (!ids.includes(id)) ids.push(id)
-        bindings.set(el, { href: 'content.links[' + id + ']' })
+        bindings.set(el, {
+          href:
+            'content.links[' +
+            (service && !shared ? scope + '.linkIds[' + ids.indexOf(id) + ']' : id) +
+            ']',
+        })
       }
       if (el.name === 'img' && a.src && !icons.has(el) && !/^data:|\.svg(?:$|[?#])/i.test(a.src)) {
         const id = image(a.src)
         const ids = (section().imageIds ??= [])
         if (!ids.includes(id)) ids.push(id)
-        bindings.set(el, { src: 'content.images[' + id + ']' })
+        bindings.set(el, {
+          src:
+            'content.images[' +
+            (service && !shared ? scope + '.imageIds[' + ids.indexOf(id) + ']' : id) +
+            ']',
+        })
       }
       if (el.name === 'title' || el.name === 'desc') continue
       for (const child of el.children) {
@@ -156,8 +168,7 @@ export function siteContent(inputs: Input[]) {
           id = kind + '\0' + child.data
         if (!paths.has(id)) {
           const list = (target[kind] ??= [])
-          const prefix = shared ? 'content.shared' : 'sections'
-          paths.set(id, prefix + '.' + name + '.' + kind + '[' + list.length + ']')
+          paths.set(id, scope + '.' + kind + '[' + list.length + ']')
           list.push(child.data)
         }
         bindings.set(child, { text: paths.get(id)! })

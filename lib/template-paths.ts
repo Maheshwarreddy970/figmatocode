@@ -58,8 +58,8 @@ export function componentPath(route: string) {
 }
 
 // The host registry only imports files immediately inside the template and
-// its public router only accepts one path segment. Keep implementations in
-// their source folders and give each one a distinct registered entry.
+// its public router only accepts one path segment. Each source route needs
+// a distinct top-level registry name, even when it uses a shared page.
 export function pageSlugs(routes: Map<string, string>) {
   const slugs = new Map<string, string>()
   const used = new Set(reserved)

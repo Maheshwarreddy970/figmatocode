@@ -50,11 +50,14 @@ export async function writeTemplate(
   )
     throw Error('Invalid template name.')
   const roots = [templateRoot(project), 'public' + assetRoot(project)]
+  const shell = new Set(['package.json', '.gitignore', 'README.md', 'next.config.ts'])
+  if (!!project.layout) roots.push('pages')
   const paths = [...Object.keys(project.files), ...project.assets.map((a) => 'public' + a.path)]
   for (const path of paths) {
     if (
-      !roots.some((r) => path.startsWith(r + '/')) ||
-      !path.split('/').every((s) => /^[a-z0-9-]+(?:\.[a-z0-9]+)?$/.test(s))
+      !(roots.some((r) => path.startsWith(r + '/')) || (!!project.layout && shell.has(path))) ||
+      (!(!!project.layout && shell.has(path)) &&
+        !path.split('/').every((s) => /^[a-zA-Z0-9_-]+(?:\.[a-z0-9]+)?$/.test(s)))
     )
       throw Error('Invalid template path.')
   }
@@ -67,6 +70,16 @@ export async function writeTemplate(
       if (!(e instanceof DOMException && e.name === 'NotFoundError')) throw e
     }
   }
+  if (!!project.layout)
+    for (const path of shell) {
+      if (!(path in project.files)) continue
+      try {
+        await root.getFileHandle(path)
+        throw Error(path + ' already exists. Choose an empty export folder.')
+      } catch (e) {
+        if (!(e instanceof DOMException && e.name === 'NotFoundError')) throw e
+      }
+    }
   let i = 0
   for (const [path, bytes] of entries(project)) {
     progress('Saving files · ' + ++i + '/' + paths.length)

@@ -1,3 +1,4 @@
+import { isTag } from 'domhandler'
 import type { Document } from './discover'
 import { staticSVG } from './media'
 
@@ -7,6 +8,11 @@ export function vectorLibrary(files: Record<string, string>) {
   const paths = new Map<string, string>()
   return ({ $ }: Document) => {
     for (const template of $('#svg-templates,#template-overlay').toArray()) {
+      if (template.attribs.id === 'svg-templates')
+        $(template)
+          .contents()
+          .filter((_, n) => n.type === 'text' && !n.data.trim())
+          .remove()
       if (!$(template).children().length && !$(template).text().trim()) $(template).remove()
     }
     const referenced = new Set<string>()
@@ -73,6 +79,25 @@ export function vectorLibrary(files: Record<string, string>) {
           ? ''
           : image['aria-label'] || original.children('title').text() || ''
       original.replaceWith($('<img>').attr(image))
+    }
+    // After externalization an SVG use cannot reference an HTML image by ID.
+    const symbols = new Map<string, string>()
+    for (const node of $('#svg-templates img[id][src]').toArray()) {
+      const { id, src } = node.attribs
+      if (src.startsWith('/assets/')) symbols.set('#' + id, src)
+    }
+    for (const use of $('svg > use:only-child').toArray()) {
+      const src = symbols.get(use.attribs.href || use.attribs['xlink:href'])
+      if (!src || !use.parent || !isTag(use.parent)) continue
+      const svg = use.parent
+      const { viewBox, xmlns, ...rest } = svg.attribs
+      const icon = $('<img>').attr({ ...rest, src, alt: rest['aria-label'] || '' })
+      const bg = $(svg)
+        .parent()
+        .attr('class')
+        ?.match(/(?:^| )bg-\[#([a-f0-9]{6})\]/i)?.[1]
+      if (bg && [0, 2, 4].every((i) => parseInt(bg.slice(i, i + 2), 16) < 95)) icon.addClass('invert')
+      $(svg).replaceWith(icon)
     }
   }
 }
