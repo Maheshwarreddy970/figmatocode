@@ -168,6 +168,24 @@ export function Results({ project, close }: { project: Project; close: () => voi
       setPackaging('')
     }
   }
+  async function downloadHTMLContent(html = true) {
+    setPackaging('Preparing page export…')
+    setStatus('')
+    try {
+      const { htmlContentArchive } = await import('../lib/archive')
+      await htmlContentArchive(project, page.key, setPackaging, html)
+      setStatus(
+        'Downloaded ' +
+          project.pages.length +
+          ' pages with one shared content.json and public assets' +
+          (html ? ', plus HTML markup.' : '.'),
+      )
+    } catch {
+      setStatus('Page export failed. Please try again.')
+    } finally {
+      setPackaging('')
+    }
+  }
   return (
     <dialog
       className="results"
@@ -202,6 +220,18 @@ export function Results({ project, close }: { project: Project; close: () => voi
             <span>Save folder</span>
           </button>
         )}
+        <button className="save-folder" disabled={!!packaging} onClick={() => downloadHTMLContent(true)}>
+          {packaging ? <LoaderCircle size={17} className="spin" /> : <FileCode2 size={17} />}
+          <span>Export HTML and Content</span>
+        </button>
+        <button
+          className="save-folder"
+          disabled={!!packaging}
+          onClick={() => downloadHTMLContent(false)}
+        >
+          <FileCode2 size={17} />
+          <span>Export all pages + content.json</span>
+        </button>
         <button className="primary" disabled={!!packaging} onClick={download}>
           {packaging ? (
             <>

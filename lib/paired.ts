@@ -48,6 +48,7 @@ export async function pairedExport(project: Project, options: Options): Promise<
   )
   const used = new Set<string>()
   const pageStyles = new Map<string, string>()
+  const globalStyles: string[] = []
   const serviceBodies = project.pages
     .filter((p) => /^\/services?\/.+/.test(p.path))
     .map((p) => p.body)
@@ -100,7 +101,7 @@ export async function pairedExport(project: Project, options: Options): Promise<
         '  return (\n    <>',
         '  return (\n    <div ref={connect} className=' +
           JSON.stringify(page.bodyClass) +
-          '>\n      <style>{pageStyles}</style>',
+          '>',
       )
       .replace(/    <\/>(\s*\n\s*\))/, '    </div>$1')
     const styles =
@@ -108,11 +109,10 @@ export async function pairedExport(project: Project, options: Options): Promise<
       '\n' +
       interactiveMotionCSS +
       templateMotionCSS.replaceAll('#content', '[data-export-page]')
+    globalStyles.push(styles)
     code = code.replace('<div ref={connect}', '<div data-export-page="" ref={connect}')
     files[filename + '.tsx'] = local(
-      '"use client";\nimport defaultContent from "./master.json";\n\nconst pageStyles = ' +
-        JSON.stringify(styles) +
-        ';\n' +
+      '"use client";\nimport defaultContent from "./master.json";\n\n' +
         motion +
         interactiveMotionSource +
         interaction +
@@ -199,6 +199,7 @@ export async function pairedExport(project: Project, options: Options): Promise<
     }
   }
   files[root + '/master.json'] = local(JSON.stringify(catalog, null, 2) + '\n')
+  files['global.css'] = local(globalStyles.join('\n'))
   for (const [path, source] of Object.entries(project.files))
     if (path.startsWith('public/assets/')) files[local(path)] = local(source)
   for (const file of ['package.json', 'next.config.ts', '.gitignore'])

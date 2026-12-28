@@ -139,7 +139,7 @@ function single(prop: string, raw: string) {
     /var\((?!--fp-image\d+\))|javascript:|expression\(/i.test(raw)
   )
     return
-  const value = raw
+  let value = raw
     .replace(
       /rgb\((\d+), (\d+), (\d+)\)/g,
       (_, r, g, b) => '#' + [r, g, b].map((x) => Number(x).toString(16).padStart(2, '0')).join(''),
@@ -170,8 +170,13 @@ function single(prop: string, raw: string) {
   if (prop === 'border-radius' && value === '0px') return 'rounded-none'
   if (prop === 'border-radius' && value === '50%') return 'rounded-full'
   if (prop === 'font-family') return 'font-[family-name:' + arbitrary(value) + ']'
-  if (prop === 'background-image' && value.startsWith('url('))
-    return 'bg-[' + value.replaceAll('"', "'") + ']'
+  // Encode SVG attribute quotes and spaces before Tailwind sees the URL.
+  // This applies to masks and pseudo-elements as well as backgrounds.
+  value = value.replace(
+    /url\((['"])(data:image\/.*?)\1\)/g,
+    (_, _quote, data: string) =>
+      'url(' + data.replace(/[\s'"()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()) + ')',
+  )
   const encoded = arbitrary(
     /^(font-size|line-height|border-radius|min-height|max-height|height|padding|margin|gap)$/.test(prop)
       ? value.replace(/(\d+(?:\.\d+)?)px/g, (px, n) =>

@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
+import { singlePageFiles, singlePageZip } from '../lib/archive'
+import { unzipSync } from 'fflate'
 import { generate } from '../lib/generate'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
@@ -57,6 +59,32 @@ test('both exports use identical flat TSX pages and a shared catalog with inline
   )
   for (const page of next.pages) {
     assert.ok(page.file.endsWith('.tsx'))
+    const handoff = singlePageFiles(next, page.key)
+    assert.deepEqual(Object.keys(JSON.parse(handoff['content.json']).pages), [page.key])
+    assert.match(handoff['page.tsx'], /export default function Page\(\)/)
+    assert.doesNotMatch(handoff['page.tsx'], /pageKey\?:|master.json/)
+    const module: Record<string, any> = {}
+    const js = ts.transpileModule(handoff['page.tsx'], {
+      compilerOptions: {
+        jsx: ts.JsxEmit.ReactJSX,
+        module: ts.ModuleKind.CommonJS,
+        esModuleInterop: true,
+      },
+    }).outputText
+    new Function('exports', 'require', js)(module, (name: string) =>
+      name === './content.json' ? JSON.parse(handoff['content.json']) : require(name),
+    )
+    assert.match(
+      renderToStaticMarkup(createElement(module.default)),
+      new RegExp(page.path === '/' ? 'Home' : page.path.split('/').pop()!),
+    )
+    const zip = unzipSync(singlePageZip(next, page.key))
+    assert.ok(zip['page.tsx'] && zip['content.json'])
+    assert.ok(
+      Object.keys(zip).every(
+        (path) => ['page.tsx', 'content.json'].includes(path) || path.startsWith('public/'),
+      ),
+    )
     const source = next.files[page.file]
     assert.match(source, /import defaultContent from "\.\/master.json"/)
     assert.match(source, /function connectMotion/)
